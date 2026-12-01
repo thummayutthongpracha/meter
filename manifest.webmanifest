@@ -1,0 +1,17 @@
+{
+  "name": "มิเตอร์แท็กซี่ดิจิทัล",
+  "short_name": "Taxi Meter",
+  "description": "มิเตอร์คำนวณค่าโดยสารด้วย GPS พร้อม QR พร้อมเพย์",
+  "lang": "th",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

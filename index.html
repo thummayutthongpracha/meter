@@ -1,0 +1,1761 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>มิเตอร์แท็กซี่ดิจิทัล (Smart Taxi Meter)</title>
+    <!-- PWA / iOS: เพิ่มไปยังหน้าจอโฮมแล้วเปิดแบบเต็มจอเหมือนแอป -->
+    <link rel="manifest" href="./manifest.webmanifest">
+    <meta name="theme-color" content="#090b10">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Taxi Meter">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+    <!-- โหลด Tailwind CSS สำหรับการจัด Layout และ Responsive -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- โหลด QRCode.js สำหรับสร้าง Dynamic PromptPay QR Code -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- โหลดฟอนต์ภาษาไทย Prompt และฟอนต์ตัวเลขดิจิทัล Share Tech Mono / Chakra Petch -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,600;0,700;1,700&family=Prompt:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --led-red: #ff2a4b;
+            --led-red-glow: rgba(255, 42, 75, 0.55);
+            --led-green: #00e676;
+            --led-green-glow: rgba(0, 230, 118, 0.45);
+            --led-amber: #ffab00;
+            --led-amber-glow: rgba(255, 171, 0, 0.45);
+            --led-cyan: #00e5ff;
+            --panel-bg: #12151e;
+            --card-bg: #181c28;
+        }
+
+        body {
+            font-family: 'Prompt', sans-serif;
+            background-color: #090b10;
+            color: #f1f5f9;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* เว้นพื้นที่รอยบาก / Dynamic Island เมื่อเปิดแบบเต็มจอบน iPhone
+           (ใช้ body[class] ให้ชนะคลาส p-3 ของ Tailwind) */
+        body[class] {
+            padding-top: max(0.75rem, env(safe-area-inset-top));
+            padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+        }
+
+        /* ฟอนต์ตัวเลขมิเตอร์ดิจิทัล */
+        .font-digital {
+            font-family: 'Share Tech Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .font-display-th {
+            font-family: 'Chakra Petch', sans-serif;
+        }
+
+        /* เอฟเฟกต์แสง LED */
+        .glow-red {
+            color: var(--led-red);
+            text-shadow: 0 0 18px var(--led-red-glow), 0 0 35px rgba(255, 42, 75, 0.25);
+        }
+
+        .glow-green {
+            color: var(--led-green);
+            text-shadow: 0 0 12px var(--led-green-glow);
+        }
+
+        .glow-amber {
+            color: var(--led-amber);
+            text-shadow: 0 0 12px var(--led-amber-glow);
+        }
+
+        .glow-cyan {
+            color: var(--led-cyan);
+            text-shadow: 0 0 12px rgba(0, 229, 255, 0.4);
+        }
+
+        /* กรอบหน้าจอมิเตอร์ */
+        .meter-bezel {
+            background: linear-gradient(145deg, #161a24, #0d1017);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        /* พื้นหลังตารางจางๆ สไตล์จอ LCD/OLED */
+        .lcd-screen {
+            background-color: #07090d;
+            background-image: 
+                linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+            background-size: 16px 16px;
+            box-shadow: inset 0 4px 20px rgba(0, 0, 0, 0.9);
+            border: 1px solid #1e2433;
+        }
+
+        /* ปุ่มกดสไตล์แท็กซี่มิเตอร์ */
+        .btn-meter {
+            transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-meter:active:not(:disabled) {
+            transform: scale(0.96);
+        }
+
+        /* จุดกระพริบแสดงสถานะกำลังทำงาน */
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.35; transform: scale(0.85); }
+        }
+        .animate-pulse-dot {
+            animation: pulse-dot 1.4s infinite ease-in-out;
+        }
+
+        /* Custom Scrollbar สำหรับกล่องตั้งค่า */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0d1017;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #2a3142;
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start sm:justify-center p-3 sm:p-6 select-none">
+
+    <!-- Container หลัก -->
+    <main class="w-full max-w-md mx-auto space-y-4">
+
+        <!-- แถบหัวข้อและสถานะระบบด้านบน -->
+        <header class="flex items-center justify-between px-1">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                    <!-- ไอคอนรถแท็กซี่ SVG -->
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10 2h4"/><path d="m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8"/><path d="M7 14h.01"/><path d="M17 14h.01"/><rect width="18" height="8" x="3" y="10" rx="2"/><path d="M5 18v2"/><path d="M19 18v2"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-display-th font-bold text-lg tracking-wide text-white leading-tight">TAXI METER <span class="text-amber-400 text-xs align-top">TH</span></h1>
+                    <p class="text-[11px] text-slate-400">ระบบคำนวณค่าโดยสารอัจฉริยะ</p>
+                </div>
+            </div>
+
+            <!-- ป้ายสถานะ GPS และ WakeLock -->
+            <div class="flex items-center gap-1.5">
+                <!-- ปุ่มเปิดดู QR รับเงินได้ตลอดเวลา -->
+                <button type="button" onclick="openQrModal()" title="แสดง QR รับเงิน" class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-medium transition active:scale-95">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                    <span class="text-[11px]">QR รับเงิน</span>
+                </button>
+
+                <!-- Wake Lock Indicator -->
+                <div id="wakeLockBadge" title="ป้องกันหน้าจอดับ" class="hidden items-center gap-1 px-2 py-1 rounded-lg bg-slate-800/80 border border-slate-700/70 text-[10px] text-amber-300">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+                    <span>จอไม่ดับ</span>
+                </div>
+
+                <!-- GPS Accuracy Badge -->
+                <div id="gpsBadge" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700 text-xs">
+                    <span id="gpsDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                    <span id="gpsStatusText" class="text-slate-300 font-medium text-[11px]">รอสัญญาณ GPS</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- กล่องแจ้งเตือนข้อความแบบ Non-blocking (แทน alert) -->
+        <div id="toastBanner" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-medium flex items-center justify-between border transition-all">
+            <span id="toastMessage">ข้อความแจ้งเตือน</span>
+            <button onclick="hideToast()" class="ml-2 opacity-70 hover:opacity-100">✕</button>
+        </div>
+
+        <!-- ตัวเรือนมิเตอร์หลัก (Main Meter Bezel) -->
+        <section class="meter-bezel rounded-3xl p-4 sm:p-5 space-y-4">
+            
+            <!-- แถบสถานะมิเตอร์ (ว่าง / กำลังวิ่ง / รถติด / หยุดชั่วคราว) -->
+            <div class="flex items-center justify-between">
+                <div id="meterStatePill" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
+                    <span id="stateDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <span id="stateLabel">ว่าง (VACANT)</span>
+                </div>
+
+                <!-- สวิตช์โหมดจำลองการวิ่ง (Simulation Mode) -->
+                <label class="inline-flex items-center gap-2 cursor-pointer bg-slate-800/80 hover:bg-slate-800 px-2.5 py-1 rounded-full border border-slate-700/80 transition">
+                    <input type="checkbox" id="simModeToggle" class="sr-only peer">
+                    <div class="w-7 h-4 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all relative peer-checked:bg-cyan-500"></div>
+                    <span class="text-[11px] font-medium text-cyan-300">โหมดจำลอง</span>
+                </label>
+            </div>
+
+            <!-- หน้าจอแสดงค่าโดยสารหลัก (FARE DISPLAY) -->
+            <div class="lcd-screen rounded-2xl p-4 sm:p-5 relative overflow-hidden">
+                <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+                    <span class="font-display-th uppercase tracking-wider font-semibold text-slate-400">ค่าโดยสารรวม (FARE)</span>
+                    <span id="fareBreakdownHint" class="text-[11px] text-slate-500">เริ่มต้น 35.00 บ.</span>
+                </div>
+                
+                <div class="flex items-baseline justify-end gap-2 my-1">
+                    <span id="fareDisplay" class="font-digital text-6xl sm:text-7xl font-bold tracking-tight glow-red leading-none">35.00</span>
+                    <span class="font-display-th text-lg sm:text-xl font-bold text-rose-400/90">บาท</span>
+                </div>
+
+                <!-- แถบแสดงรายละเอียดการคิดเงินย่อย -->
+                <div class="mt-3 pt-2.5 border-t border-slate-800/90 grid grid-cols-3 gap-2 text-[11px] text-slate-400">
+                    <div>
+                        <span class="block text-slate-500 text-[10px]">ค่าเริ่มต้น</span>
+                        <span id="subBaseFare" class="font-digital text-slate-200 text-xs">35.00 ฿</span>
+                    </div>
+                    <div class="text-center">
+                        <span class="block text-slate-500 text-[10px]">ค่าระยะทาง</span>
+                        <span id="subDistFare" class="font-digital text-emerald-400 text-xs">+0.00 ฿</span>
+                    </div>
+                    <div class="text-right">
+                        <span class="block text-slate-500 text-[10px]">ค่ารถติด</span>
+                        <span id="subTimeFare" class="font-digital text-amber-400 text-xs">+0.00 ฿</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ตารางแสดงข้อมูลย่อย 4 ช่อง (ระยะทาง / ความเร็ว / เวลารวม / เวลารถติด) -->
+            <div class="grid grid-cols-2 gap-3">
+                <!-- 1. ระยะทางสะสม -->
+                <div class="lcd-screen rounded-2xl p-3.5 flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-[11px] text-slate-400">
+                        <span>ระยะทางสะสม</span>
+                        <span class="text-emerald-400/80 font-mono text-[10px]">DIST</span>
+                    </div>
+                    <div class="flex items-baseline justify-between mt-1.5">
+                        <span id="distanceDisplay" class="font-digital text-3xl sm:text-4xl glow-green">0.00</span>
+                        <span class="text-xs text-slate-400">กม.</span>
+                    </div>
+                </div>
+
+                <!-- 2. ความเร็วปัจจุบัน -->
+                <div class="lcd-screen rounded-2xl p-3.5 flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-[11px] text-slate-400">
+                        <span>ความเร็วปัจจุบัน</span>
+                        <span id="speedStatusTag" class="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400">จอดนิ่ง</span>
+                    </div>
+                    <div class="flex items-baseline justify-between mt-1.5">
+                        <span id="speedDisplay" class="font-digital text-3xl sm:text-4xl glow-cyan">0</span>
+                        <span class="text-xs text-slate-400">กม./ชม.</span>
+                    </div>
+                </div>
+
+                <!-- 3. เวลาเดินทางรวม -->
+                <div class="lcd-screen rounded-2xl p-3.5 flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-[11px] text-slate-400">
+                        <span>เวลาเดินทางรวม</span>
+                        <span class="text-slate-500 font-mono text-[10px]">TOTAL</span>
+                    </div>
+                    <div class="flex items-baseline justify-between mt-1.5">
+                        <span id="totalTimeDisplay" class="font-digital text-2xl sm:text-3xl text-slate-100">00:00:00</span>
+                    </div>
+                </div>
+
+                <!-- 4. เวลารถติด / เคลื่อนที่ช้า (< 6 กม./ชม.) -->
+                <div class="lcd-screen rounded-2xl p-3.5 flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-[11px] text-slate-400">
+                        <span>เวลารถติด (&lt;6 กม./ชม.)</span>
+                        <span class="text-amber-400/80 font-mono text-[10px]">WAIT</span>
+                    </div>
+                    <div class="flex items-baseline justify-between mt-1.5">
+                        <span id="trafficTimeDisplay" class="font-digital text-2xl sm:text-3xl glow-amber">00:00</span>
+                        <span id="trafficMinutesDecimal" class="text-[11px] text-amber-300/80 font-digital">(0.0 น.)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- แผงควบคุมพิเศษสำหรับโหมดจำลอง (แสดงเมื่อเปิด Simulation Mode) -->
+            <div id="simControlPanel" class="hidden rounded-2xl bg-cyan-950/30 border border-cyan-500/30 p-3 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-cyan-300 flex items-center gap-1.5">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                        แผงจำลองสถานการณ์ขับขี่
+                    </span>
+                    <span class="text-[10px] text-cyan-400/80">กด "เริ่มมิเตอร์" ก่อนทดสอบ</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <button type="button" onclick="setSimScenario('jam')" id="btnSimJam" class="sim-preset-btn py-2 px-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-medium hover:bg-amber-500/30 transition">
+                        🚦 รถติด (0 กม./ชม.)
+                    </button>
+                    <button type="button" onclick="setSimScenario('city')" id="btnSimCity" class="sim-preset-btn py-2 px-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-medium hover:bg-emerald-500/30 transition">
+                        🚕 วิ่งในเมือง (45)
+                    </button>
+                    <button type="button" onclick="setSimScenario('highway')" id="btnSimHighway" class="sim-preset-btn py-2 px-2 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-xs font-medium hover:bg-cyan-500/30 transition">
+                        🛣️ ทางด่วน (90)
+                    </button>
+                </div>
+            </div>
+
+            <!-- ปุ่มควบคุมหลัก (Start / Pause / Finish) -->
+            <div class="grid grid-cols-12 gap-2.5 pt-1">
+                <!-- ปุ่มเริ่ม / วิ่งต่อ -->
+                <button id="btnStart" onclick="startMeter()" class="btn-meter col-span-6 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-bold text-base shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 fill-current" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    <span id="btnStartText">เริ่มมิเตอร์</span>
+                </button>
+
+                <!-- ปุ่มหยุดชั่วคราว -->
+                <button id="btnPause" onclick="pauseMeter()" disabled class="btn-meter col-span-3 py-3.5 px-2 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-semibold text-sm disabled:opacity-35 disabled:pointer-events-none hover:bg-amber-500/25 flex flex-col items-center justify-center leading-tight">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                    <span>พัก</span>
+                </button>
+
+                <!-- ปุ่มจบการเดินทาง -->
+                <button id="btnFinish" onclick="finishTrip()" disabled class="btn-meter col-span-3 py-3.5 px-2 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-400 font-semibold text-sm disabled:opacity-35 disabled:pointer-events-none hover:bg-rose-500/25 flex flex-col items-center justify-center leading-tight">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+                    <span>จบงาน</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- ส่วนตั้งค่าอัตราค่าโดยสาร (พับเก็บได้) -->
+        <section class="meter-bezel rounded-2xl overflow-hidden">
+            <button type="button" onclick="toggleSettings()" class="w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-white/[0.02] transition">
+                <div class="flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <span class="text-sm font-medium text-slate-200">ตั้งค่าอัตราค่าโดยสาร</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="rateSummaryBadge" class="text-[11px] text-slate-400 font-digital">35฿ | 6.5฿/กม. | 3฿/น.</span>
+                    <svg id="settingsChevron" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-400 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+            </button>
+
+            <div id="settingsPanel" class="hidden px-4 pb-4 pt-1 border-t border-slate-800/80 space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <!-- ค่าเริ่มต้น (1 กม. แรก) -->
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">ค่าเริ่มต้น (กม. แรก)</label>
+                        <div class="relative">
+                            <input type="number" id="inputBaseFare" value="35" min="0" step="1" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-digital text-white focus:outline-none focus:border-amber-400">
+                            <span class="absolute right-3 top-2 text-xs text-slate-500">บาท</span>
+                        </div>
+                    </div>
+
+                    <!-- อัตราตามระยะทาง -->
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">ระยะทาง (อัตราเดียว หลัง 1 กม.)</label>
+                        <div class="relative">
+                            <input type="number" id="inputPerKm" value="6.50" min="0" step="0.5" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-digital text-white focus:outline-none focus:border-amber-400">
+                            <span class="absolute right-3 top-2 text-xs text-slate-500">บ./กม.</span>
+                        </div>
+                    </div>
+
+                    <!-- อัตราค่ารถติด -->
+                    <div>
+                        <label class="block text-[11px] text-slate-400 mb-1">รถติด (&lt; 6 กม./ชม.)</label>
+                        <div class="relative">
+                            <input type="number" id="inputPerMin" value="3.00" min="0" step="0.5" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-digital text-white focus:outline-none focus:border-amber-400">
+                            <span class="absolute right-3 top-2 text-xs text-slate-500">บ./นาที</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- อัตราขั้นบันไดตามระยะทาง -->
+                <label class="flex items-start gap-2.5 bg-slate-900/70 border border-slate-700/80 rounded-xl px-3 py-2.5 cursor-pointer">
+                    <input type="checkbox" id="inputUseTiers" checked onchange="syncTierInputState()" class="mt-0.5 accent-amber-500">
+                    <span class="text-[11px] leading-relaxed text-slate-300">
+                        <span class="font-semibold text-amber-300">คิดค่าระยะทางแบบขั้นบันได (อัตรา กทม.)</span><br>
+                        <span class="text-slate-400 font-digital">1–10 กม. 6.50 · 10–20 กม. 7.00 · 20–40 กม. 8.00 · 40–60 กม. 8.50 · 60–80 กม. 9.00 · 80+ กม. 10.50 บ./กม.</span><br>
+                        <span class="text-slate-500">ปิดเพื่อใช้อัตราเดียวตามช่อง "ระยะทาง" ด้านบน</span>
+                    </span>
+                </label>
+
+                <div class="flex items-center justify-between pt-1">
+                    <button type="button" onclick="resetDefaultRates()" class="text-xs text-slate-400 hover:text-slate-200 underline">คืนค่ามาตรฐาน</button>
+                    <button type="button" onclick="applyRates()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition">บันทึกอัตราใหม่</button>
+                </div>
+
+                <!-- ส่วนตั้งค่าบัญชี PromptPay และการอัปโหลดภาพ QR Code -->
+                <div class="pt-3 border-t border-slate-800/80 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                            ตั้งค่า QR รับเงิน (Thai QR / PromptPay)
+                        </span>
+                        <span class="text-[10px] text-slate-400">บันทึกอัตโนมัติ</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">รหัสพร้อมเพย์ / เลขที่อ้างอิง</label>
+                            <input type="text" id="inputPromptPayId" value="" placeholder="เบอร์โทร / เลขบัตร / เลขอ้างอิง" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-digital text-white focus:outline-none focus:border-sky-400">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">ชื่อบัญชีที่แสดง</label>
+                            <input type="text" id="inputAccountName" value="" placeholder="เช่น นาย สมชาย ใจดี" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">เลขที่บัญชี (แสดงผล)</label>
+                            <input type="text" id="inputAccountNo" value="" placeholder="เช่น xxx-x-x1234-x (ธนาคาร)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">อัปโหลดรูปภาพ QR Code สำรอง</label>
+                            <label class="w-full flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-slate-800 border border-dashed border-slate-600 rounded-xl px-3 py-2 text-xs text-sky-300 cursor-pointer transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                <span id="qrUploadLabel">เลือกรูปภาพ QR</span>
+                                <input type="file" id="inputQrImage" accept="image/*" class="hidden" onchange="handleQrImageUpload(event)">
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-0.5">
+                        <button type="button" onclick="resetPromptPaySettings()" class="text-[11px] text-slate-400 hover:text-rose-300 underline">ล้างข้อมูลบัญชี</button>
+                        <button type="button" onclick="savePromptPaySettings()" class="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs transition">บันทึกข้อมูลรับเงิน</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- คำอธิบายเพิ่มเติมด้านล่าง -->
+        <footer class="text-center text-[11px] text-slate-500 px-2 pb-4 leading-relaxed">
+            กรองพิกัด GPS ความคลาดเคลื่อน &gt; 35 ม. และระยะกระโดด &lt; 3 ม. อัตโนมัติ<br>
+            บน iPhone: เปิดหน้าจอแอปค้างไว้ระหว่างวิ่ง (ล็อกจอ/สลับแอป = GPS หยุด)<br>
+            *ใช้สำหรับจำลองและประมาณการค่าโดยสารเท่านั้น
+        </footer>
+    </main>
+
+    <!-- Modal สรุปบิลเมื่อจบการเดินทาง (Receipt Modal พร้อม Thai QR Payment) -->
+    <div id="receiptModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm overflow-y-auto">
+        <div class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-3xl overflow-hidden shadow-2xl my-auto">
+            <!-- หัวใบเสร็จ -->
+            <div class="bg-gradient-to-r from-amber-500 to-amber-600 p-3.5 text-slate-950 text-center relative">
+                <h2 class="font-display-th font-bold text-lg leading-tight">สรุปค่าโดยสาร &amp; ชำระเงิน</h2>
+                <p id="receiptTimestamp" class="text-[11px] font-medium opacity-85">วันที่ --/--/---- เวลา --:--</p>
+            </div>
+
+            <!-- รายละเอียดในใบเสร็จ -->
+            <div class="p-4 space-y-3">
+                <!-- ยอดชำระทั้งหมด -->
+                <div class="text-center py-2.5 rounded-2xl bg-slate-950 border border-slate-800">
+                    <span class="text-[11px] text-slate-400 block">ยอดชำระทั้งหมด</span>
+                    <div class="flex items-baseline justify-center gap-1.5">
+                        <span id="receiptTotalFare" class="font-digital text-4xl sm:text-5xl font-bold text-rose-500">0.00</span>
+                        <span class="text-sm font-bold text-slate-300">บาท</span>
+                    </div>
+                </div>
+
+                <!-- สวิตช์สลับโหมด QR Code ในหน้าสรุป -->
+                <div class="bg-white rounded-2xl overflow-hidden shadow-inner text-slate-900 border border-slate-300">
+                    <!-- แถบหัว THAI QR PAYMENT ตามรูปแบบธนาคาร -->
+                    <div class="bg-[#1b3f66] px-3 py-2 flex items-center justify-between text-white">
+                        <div class="flex items-center gap-2">
+                            <div class="w-6 h-6 rounded bg-white/15 flex items-center justify-center font-bold text-xs text-emerald-300">QR</div>
+                            <div class="leading-none">
+                                <span class="block text-[11px] font-bold tracking-wider">THAI QR PAYMENT</span>
+                                <span class="text-[9px] text-sky-200">PromptPay พร้อมเพย์</span>
+                            </div>
+                        </div>
+                        <!-- ปุ่มสลับโหมด QR (ระบุยอดอัตโนมัติ vs QR บัญชีหลัก/รูปที่อัปโหลด) -->
+                        <div class="flex bg-slate-900/40 rounded-lg p-0.5 text-[10px]">
+                            <button type="button" id="btnModeDynamic" onclick="setQrDisplayMode('dynamic')" class="px-2 py-0.5 rounded-md bg-emerald-500 text-slate-950 font-bold transition">ระบุยอด</button>
+                            <button type="button" id="btnModeStatic" onclick="setQrDisplayMode('static')" class="px-2 py-0.5 rounded-md text-slate-200 hover:text-white transition">QR บัญชี</button>
+                        </div>
+                    </div>
+
+                    <!-- พื้นที่แสดงภาพ QR Code -->
+                    <div class="p-3 flex flex-col items-center justify-center bg-white">
+                        <!-- โหมด Dynamic QR (สร้าง QR พร้อมฝังยอดเงินอัตโนมัติ) -->
+                        <div id="receiptDynamicQrWrapper" class="flex flex-col items-center">
+                            <div id="receiptQrContainer" class="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-center min-h-[164px] min-w-[164px]"></div>
+                            <span id="receiptQrAmountTag" class="mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                                ยอดเงินอัตโนมัติ 0.00 บาท
+                            </span>
+                        </div>
+
+                        <!-- โหมด Static QR (แสดงรูปที่อัปโหลด หรือ QR บัญชีหลักแบบไม่ล็อกยอด) -->
+                        <div id="receiptStaticQrWrapper" class="hidden flex-col items-center">
+                            <img id="receiptUploadedQrImg" src="" alt="QR Code รับเงิน" class="hidden max-h-[176px] w-auto rounded-lg border border-slate-200 object-contain">
+                            <div id="receiptStaticGeneratedContainer" class="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-center min-h-[164px] min-w-[164px]"></div>
+                            <span class="mt-1.5 px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-semibold">
+                                สแกน QR เพื่อจ่าย (ผู้โอนระบุยอดเอง)
+                            </span>
+                        </div>
+
+                        <!-- ข้อมูลชื่อบัญชีและเลขอ้างอิง -->
+                        <div class="mt-2.5 text-center leading-snug">
+                            <p class="text-xs font-bold text-emerald-700">สแกน QR เพื่อจ่าย</p>
+                            <p id="receiptAccName" class="text-xs font-bold text-slate-800">ชื่อ: -</p>
+                            <p id="receiptAccNo" class="text-[11px] text-slate-600">บัญชี: -</p>
+                            <p id="receiptRefId" class="text-[10px] font-mono text-slate-500">เลขที่อ้างอิง: -</p>
+                        </div>
+                    </div>
+
+                    <!-- แถบโลโก้ K+ ด้านล่าง -->
+                    <div class="px-3 py-1.5 bg-slate-50 border-t border-emerald-500/40 flex items-center justify-center gap-1.5 text-[10px] text-slate-500">
+                        <span class="font-extrabold text-slate-800">K<span class="text-emerald-600">+</span></span>
+                        <span>Accepts all banks | รับเงินได้จากทุกธนาคาร</span>
+                    </div>
+                </div>
+
+                <!-- รายละเอียดระยะทางและเวลาแบบกระชับ -->
+                <div class="space-y-1.5 text-xs bg-slate-950/70 rounded-xl p-3 border border-slate-800">
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">ระยะทางรวม:</span>
+                        <span id="receiptDistance" class="font-digital font-semibold text-emerald-400">0.00 กม.</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">เวลาเดินทางทั้งหมด:</span>
+                        <span id="receiptTotalTime" class="font-digital text-slate-200">00:00:00</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">เวลารถติด (&lt;6 กม./ชม.):</span>
+                        <span id="receiptTrafficTime" class="font-digital text-amber-400">00:00 (0.0 นาที)</span>
+                    </div>
+                    <div class="pt-1.5 border-t border-slate-800/80 flex justify-between text-[11px] text-slate-400">
+                        <span>เริ่มต้น <span id="receiptBaseBreak" class="font-digital text-slate-300">35.00฿</span></span>
+                        <span>ระยะทาง <span id="receiptDistBreak" class="font-digital text-emerald-400">+0.00฿</span></span>
+                        <span>รถติด <span id="receiptTimeBreak" class="font-digital text-amber-400">+0.00฿</span></span>
+                    </div>
+                </div>
+
+                <!-- ปุ่มคัดลอกและเริ่มรอบใหม่ -->
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button type="button" onclick="copyReceiptSummary()" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs flex items-center justify-center gap-1.5 transition">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        <span>คัดลอกสรุปยอด</span>
+                    </button>
+                    <button type="button" onclick="resetMeterForNewTrip()" class="py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                        <span>เริ่มรอบใหม่</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal แสดง QR รับเงินด่วน (เปิดดูได้ตลอดเวลาจากปุ่มด้านบน) -->
+    <div id="quickQrModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl text-slate-900 border border-slate-300">
+            <!-- Header THAI QR PAYMENT -->
+            <div class="bg-[#1b3f66] px-4 py-3 flex items-center justify-between text-white">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center font-bold text-sm text-emerald-300">QR</div>
+                    <div>
+                        <h3 class="font-bold text-sm tracking-wide leading-tight">THAI QR PAYMENT</h3>
+                        <p class="text-[11px] text-sky-200">PromptPay พร้อมเพย์</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeQrModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-sm">✕</button>
+            </div>
+
+            <!-- Body -->
+            <div class="p-5 flex flex-col items-center text-center">
+                <!-- ตัวเลือกใส่ยอดตามมิเตอร์ปัจจุบันหรือไม่ -->
+                <div class="w-full flex items-center justify-between bg-slate-100 rounded-xl px-3 py-2 mb-3 text-xs">
+                    <span class="text-slate-600 font-medium">ยอดเงินตามมิเตอร์ปัจจุบัน:</span>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold text-emerald-700">
+                        <input type="checkbox" id="quickQrIncludeAmount" checked onchange="renderQuickQr()" class="rounded text-emerald-600 focus:ring-0">
+                        <span id="quickQrFareLabel">35.00 บาท</span>
+                    </label>
+                </div>
+
+                <!-- QR Container -->
+                <div id="quickQrGeneratedBox" class="p-2.5 bg-white rounded-2xl border-2 border-slate-200 shadow-sm flex items-center justify-center min-h-[190px] min-w-[190px]"></div>
+                <img id="quickQrUploadedImg" src="" alt="QR รับเงิน" class="hidden max-h-[210px] w-auto rounded-xl border border-slate-200 object-contain">
+
+                <div class="mt-3 space-y-0.5">
+                    <p class="text-sm font-bold text-emerald-600">สแกน QR เพื่อจ่าย</p>
+                    <p id="quickQrAccName" class="text-sm font-bold text-slate-800">ชื่อ: -</p>
+                    <p id="quickQrAccNo" class="text-xs text-slate-600">บัญชี: -</p>
+                    <p id="quickQrRefId" class="text-[11px] font-mono text-slate-500">เลขที่อ้างอิง: -</p>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="px-4 py-2.5 bg-slate-50 border-t border-emerald-500/40 flex items-center justify-between text-[11px] text-slate-500">
+                <div><span class="font-extrabold text-slate-800">K<span class="text-emerald-600">+</span></span> รับเงินได้จากทุกธนาคาร</div>
+                <button type="button" onclick="closeQrModal()" class="px-3 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold">ปิดหน้าต่าง</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * SMART TAXI METER WEB APP - LOGIC & STATE MANAGEMENT
+         * ============================================================================
+         */
+
+        // สถานะหลักของระบบมิเตอร์
+        const state = {
+            status: 'IDLE', // 'IDLE' | 'RUNNING' | 'PAUSED' | 'FINISHED'
+            isSimMode: false,
+            simScenario: 'city', // 'jam' | 'city' | 'highway'
+            
+            // อัตราค่าโดยสาร (ค่าเริ่มต้นมาตรฐาน)
+            rates: {
+                baseFare: 35.0,     // บาท (ครอบคลุม 1 กม. แรก)
+                perKm: 6.50,        // บาท/กม. (หลังจาก 1 กม. แรก)
+                perMinTraffic: 3.00, // บาท/นาที (เมื่อความเร็ว < 6 กม./ชม.)
+                useTiers: true      // true = คิดแบบขั้นบันได กทม., false = อัตราเดียว (perKm)
+            },
+            lastSavedAt: 0,
+            lastGpsFixTs: null,
+            gpsStaleNotified: false,
+
+            // ข้อมูลการเดินทางสะสม
+            totalDistanceKm: 0,
+            totalElapsedMs: 0,
+            trafficElapsedMs: 0,
+            currentSpeedKmh: 0,
+
+            // ตัวแปรอ้างอิงเวลาเพื่อความแม่นยำ (Timestamp-based)
+            lastTickTimestamp: null,
+            timerIntervalId: null,
+
+            // ตัวแปรติดตาม GPS
+            watchId: null,
+            lastValidPosition: null, // { lat, lon, timestamp }
+            gpsAccuracy: null,
+
+            // Wake Lock
+            wakeLock: null,
+
+            // ข้อมูลบัญชีรับเงิน PromptPay / Thai QR Payment
+            payment: {
+                promptPayId: '',
+                accountName: '',
+                accountNo: '',
+                customQrDataUrl: null,
+                qrDisplayMode: 'dynamic' // 'dynamic' | 'static'
+            }
+        };
+
+        // ค่าคงที่สำหรับการกรองสัญญาณ GPS และเงื่อนไขมิเตอร์
+        const CONFIG = {
+            MAX_ACCEPTABLE_ACCURACY_M: 35,  // ตัดทิ้งหากความคลาดเคลื่อน GPS เกิน 35 เมตร
+            MIN_MOVEMENT_METERS: 3,         // ตัดทิ้งหากขยับน้อยกว่า 3 เมตร (ป้องกัน GPS แกว่งตอนจอด)
+            MAX_PLAUSIBLE_SPEED_KMH: 180,   // ตัดทิ้งหากพิกัดกระโดดเร็วเกิน 180 กม./ชม.
+            TRAFFIC_SPEED_THRESHOLD_KMH: 6, // ความเร็วต่ำกว่า 6 กม./ชม. นับเป็นเวลารถติด
+            FIRST_KM_INCLUDED: 1.0,         // ค่าเริ่มต้นรวมระยะทาง 1 กม. แรก
+            MAX_TICK_GAP_MS: 5000,          // ลูปหายไปนานกว่านี้ = หน้าเว็บถูกระงับ (ไม่คิดค่ารถติด)
+            GPS_STALE_MS: 5000,             // GPS ไม่อัปเดตนานกว่านี้ ให้ถือว่าความเร็ว = 0
+            SAVE_INTERVAL_MS: 2000          // บันทึกสถานะเที่ยวทุก 2 วินาที
+        };
+
+        // อัตราขั้นบันไดตามระยะทาง (แท็กซี่ กทม.) — ช่วงระยะนับจากกิโลเมตรที่ 1
+        // หมายเหตุ: ควรตรวจสอบอัตราล่าสุดกับกรมการขนส่งทางบกอีกครั้ง
+        const DEFAULT_TIERS = [
+            { fromKm: 1,  toKm: 10,       rate: 6.50 },
+            { fromKm: 10, toKm: 20,       rate: 7.00 },
+            { fromKm: 20, toKm: 40,       rate: 8.00 },
+            { fromKm: 40, toKm: 60,       rate: 8.50 },
+            { fromKm: 60, toKm: 80,       rate: 9.00 },
+            { fromKm: 80, toKm: Infinity, rate: 10.50 }
+        ];
+
+        const STORAGE_KEY_TRIP = 'taxi_meter_trip_v1';
+        const STORAGE_KEY_RATES = 'taxi_meter_rates_v1';
+
+        // ============================================================================
+        // 1. การคำนวณทางคณิตศาสตร์ (Haversine & Fare Calculation)
+        // ============================================================================
+
+        /**
+         * คำนวณระยะทางระหว่างพิกัด 2 จุดบนพื้นโลกด้วยสูตร Haversine (คืนค่าเป็น เมตร)
+         */
+        function calculateHaversineMeters(lat1, lon1, lat2, lon2) {
+            const R = 6371000; // รัศมีโลกเฉลี่ย (เมตร)
+            const toRad = (deg) => (deg * Math.PI) / 180;
+            const dLat = toRad(lat2 - lat1);
+            const dLon = toRad(lon2 - lon1);
+
+            const a =
+                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c;
+        }
+
+        /**
+         * คำนวณค่าโดยสารรวม แยกตามองค์ประกอบ
+         */
+        function calculateFareBreakdown() {
+            const base = state.rates.baseFare;
+
+            // ระยะทางส่วนเกินจาก 1 กม. แรก
+            let distanceFare = 0;
+            if (state.rates.useTiers) {
+                for (const tier of DEFAULT_TIERS) {
+                    const kmInTier = Math.min(state.totalDistanceKm, tier.toKm) - tier.fromKm;
+                    if (kmInTier > 0) distanceFare += kmInTier * tier.rate;
+                }
+            } else {
+                const chargeableKm = Math.max(0, state.totalDistanceKm - CONFIG.FIRST_KM_INCLUDED);
+                distanceFare = chargeableKm * state.rates.perKm;
+            }
+
+            // เวลารถติดแปลงเป็นนาที
+            const trafficMinutes = state.trafficElapsedMs / 60000;
+            const trafficFare = trafficMinutes * state.rates.perMinTraffic;
+
+            const total = base + distanceFare + trafficFare;
+
+            return {
+                base,
+                distanceFare,
+                trafficFare,
+                total
+            };
+        }
+
+        // ============================================================================
+        // 2. ระบบติดตามตำแหน่ง GPS และการกรองสัญญาณ
+        // ============================================================================
+
+        function initGpsWatcher() {
+            if (state.isSimMode) {
+                stopGpsWatcher();
+                updateGpsBadge('SIM', 'โหมดจำลองทำงาน');
+                return;
+            }
+
+            if (!('geolocation' in navigator)) {
+                updateGpsBadge('ERROR', 'ไม่รองรับ GPS');
+                showToast('เบราว์เซอร์นี้ไม่รองรับ GPS กรุณาเปิด "โหมดจำลอง" เพื่อทดสอบ', 'error');
+                return;
+            }
+
+            updateGpsBadge('SEARCHING', 'กำลังค้นหา GPS...');
+
+            state.watchId = navigator.geolocation.watchPosition(
+                handleGpsSuccess,
+                handleGpsError,
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 1000,
+                    timeout: 10000
+                }
+            );
+        }
+
+        function stopGpsWatcher() {
+            if (state.watchId !== null) {
+                navigator.geolocation.clearWatch(state.watchId);
+                state.watchId = null;
+            }
+        }
+
+        function handleGpsSuccess(position) {
+            if (state.isSimMode) return;
+
+            const { latitude, longitude, accuracy, speed } = position.coords;
+            const now = position.timestamp || Date.now();
+            state.gpsAccuracy = Math.round(accuracy);
+
+            // อัปเดตป้ายสถานะความแม่นยำ GPS
+            if (accuracy <= 15) {
+                updateGpsBadge('GOOD', `GPS แม่นยำ (${state.gpsAccuracy}ม.)`);
+            } else if (accuracy <= CONFIG.MAX_ACCEPTABLE_ACCURACY_M) {
+                updateGpsBadge('FAIR', `GPS ปานกลาง (${state.gpsAccuracy}ม.)`);
+            } else {
+                updateGpsBadge('POOR', `GPS อ่อน (${state.gpsAccuracy}ม.)`);
+                // กรองทิ้ง: หากค่า accuracy แย่เกิน 35 เมตร ไม่นำมาบวกระยะทาง
+                return;
+            }
+
+            // ได้พิกัดที่ใช้ได้ → GPS ยังสด
+            state.lastGpsFixTs = Date.now();
+            state.gpsStaleNotified = false;
+
+            // ความเร็วจากชิป GPS (iOS ให้ค่านี้ค่อนข้างแม่น; ค่า -1/null = ไม่มีข้อมูล)
+            const gpsSpeedKmh = (typeof speed === 'number' && speed >= 0) ? speed * 3.6 : null;
+
+            // หากมิเตอร์ไม่ได้อยู่ในสถานะ RUNNING ให้เก็บพิกัดล่าสุดไว้เป็นจุดตั้งต้นเฉยๆ
+            if (state.status !== 'RUNNING') {
+                state.lastValidPosition = { lat: latitude, lon: longitude, timestamp: now };
+                state.currentSpeedKmh = 0;
+                return;
+            }
+
+            if (!state.lastValidPosition) {
+                state.lastValidPosition = { lat: latitude, lon: longitude, timestamp: now };
+                state.currentSpeedKmh = gpsSpeedKmh ?? 0;
+                return;
+            }
+
+            // คำนวณระยะห่างจากจุดที่ผ่านการกรองล่าสุด
+            const distMeters = calculateHaversineMeters(
+                state.lastValidPosition.lat,
+                state.lastValidPosition.lon,
+                latitude,
+                longitude
+            );
+
+            const timeDiffSec = (now - state.lastValidPosition.timestamp) / 1000;
+
+            // กรองสัญญาณแกว่งตอนจอดนิ่ง: ถ้าระยะน้อยกว่า 3 เมตร ยังไม่บวกระยะทาง
+            // (ไม่อัปเดตจุดอ้างอิง เพื่อให้การขยับช้าๆ สะสมจนเกิน 3 ม. แล้วค่อยนับ)
+            // ใช้ความเร็วจากชิป GPS ตัดสินรถติด แทนการตั้งเป็น 0 ทันที
+            // (เดิมช่วง 6–10 กม./ชม. ถูกคิดทั้งค่ารถติดและค่าระยะทางซ้ำกัน)
+            if (distMeters < CONFIG.MIN_MOVEMENT_METERS) {
+                state.currentSpeedKmh = gpsSpeedKmh ?? 0;
+                return;
+            }
+
+            // ความเร็วเฉลี่ยจากระยะทาง/เวลา ใช้ตรวจจุดกระโดดผิดปกติ (เช่น GPS วาร์ปข้ามซอย)
+            const calculatedSpeedKmh = timeDiffSec > 0 ? (distMeters / timeDiffSec) * 3.6 : Infinity;
+            if (calculatedSpeedKmh > CONFIG.MAX_PLAUSIBLE_SPEED_KMH) {
+                return;
+            }
+
+            // บันทึกระยะทางสะสมและอัปเดตจุดล่าสุด
+            state.totalDistanceKm += distMeters / 1000;
+            state.currentSpeedKmh = gpsSpeedKmh ?? calculatedSpeedKmh;
+            state.lastValidPosition = { lat: latitude, lon: longitude, timestamp: now };
+        }
+
+        function handleGpsError(err) {
+            if (state.isSimMode) return;
+            let msg = 'ไม่สามารถเข้าถึง GPS ได้';
+            if (err.code === 1) msg = 'ไม่ได้รับอนุญาตใช้ตำแหน่ง';
+            else if (err.code === 2) msg = 'สัญญาณ GPS ขาดหาย';
+            else if (err.code === 3) msg = 'ค้นหา GPS หมดเวลา';
+
+            updateGpsBadge('ERROR', msg);
+        }
+
+        // ============================================================================
+        // 3. ลูปหลักของมิเตอร์ (นับเวลาจริง + นับเวลารถติด + โหมดจำลอง)
+        // ============================================================================
+
+        function startMainLoop() {
+            stopMainLoop();
+            state.lastTickTimestamp = Date.now();
+
+            state.timerIntervalId = setInterval(() => {
+                if (state.status !== 'RUNNING') return;
+
+                const now = Date.now();
+                const deltaMs = now - state.lastTickTimestamp;
+                state.lastTickTimestamp = now;
+
+                // บวกเวลาเดินทางรวมด้วยเวลาจริง (ป้องกันอาการเวลาเดินช้าเมื่อเครื่องหน่วง)
+                state.totalElapsedMs += deltaMs;
+
+                // ช่วงที่หน้าเว็บถูกระงับ (ล็อกจอ / สลับแอป บน iOS) จะทำให้ delta ยาวผิดปกติ
+                // ไม่นำช่วงเวลานั้นไปคิดเป็นค่ารถติด เพราะไม่รู้ว่ารถวิ่งหรือจอด
+                const isGap = deltaMs > CONFIG.MAX_TICK_GAP_MS;
+                if (isGap) {
+                    state.currentSpeedKmh = 0;
+                    showToast(`สัญญาณหายไป ${Math.round(deltaMs / 1000)} วินาที (ไม่คิดค่ารถติดช่วงนี้) — อย่าล็อกจอระหว่างวิ่ง`, 'warning');
+                }
+
+                // หากเปิดโหมดจำลอง ให้สร้างความเร็วและระยะทางจำลอง
+                if (state.isSimMode) {
+                    if (!isGap) runSimulationStep(deltaMs);
+                } else if (state.lastGpsFixTs && now - state.lastGpsFixTs > CONFIG.GPS_STALE_MS) {
+                    // GPS ไม่ส่งค่าใหม่นานเกินไป (อุโมงค์ / ใต้ทางด่วน) → ไม่ให้ความเร็วค้างค่าเดิม
+                    state.currentSpeedKmh = 0;
+                    if (!state.gpsStaleNotified) {
+                        updateGpsBadge('POOR', 'GPS ไม่อัปเดต');
+                        state.gpsStaleNotified = true;
+                    }
+                }
+
+                // ตรวจสอบเงื่อนไขรถติด / เคลื่อนที่ช้า (< 6 กม./ชม.)
+                if (!isGap && state.currentSpeedKmh < CONFIG.TRAFFIC_SPEED_THRESHOLD_KMH) {
+                    state.trafficElapsedMs += deltaMs;
+                }
+
+                // บันทึกสถานะเที่ยวลงเครื่องเป็นระยะ (กันข้อมูลหายเมื่อ Safari รีโหลดแท็บ)
+                if (now - state.lastSavedAt > CONFIG.SAVE_INTERVAL_MS) {
+                    saveTripState();
+                }
+
+                updateUI();
+            }, 250); // อัปเดตหน้าจอทุก 0.25 วินาทีเพื่อความลื่นไหล
+        }
+
+        function stopMainLoop() {
+            if (state.timerIntervalId !== null) {
+                clearInterval(state.timerIntervalId);
+                state.timerIntervalId = null;
+            }
+        }
+
+        /**
+         * จำลองการเคลื่อนที่ของรถแท็กซี่ในโหมด Simulation
+         */
+        function runSimulationStep(deltaMs) {
+            let targetSpeed = 0;
+            if (state.simScenario === 'jam') {
+                // จำลองรถติดสนิท หรือขยับทีละนิด 0 - 3 กม./ชม.
+                targetSpeed = Math.random() < 0.75 ? 0 : Math.random() * 3.5;
+            } else if (state.simScenario === 'city') {
+                // จำลองวิ่งในเมือง 38 - 52 กม./ชม.
+                targetSpeed = 45 + (Math.random() * 14 - 7);
+            } else if (state.simScenario === 'highway') {
+                // จำลองวิ่งทางด่วน 82 - 98 กม./ชม.
+                targetSpeed = 90 + (Math.random() * 16 - 8);
+            }
+
+            state.currentSpeedKmh = targetSpeed;
+            const hoursElapsed = deltaMs / 3600000;
+            state.totalDistanceKm += targetSpeed * hoursElapsed;
+        }
+
+        // ============================================================================
+        // 4. การควบคุมมิเตอร์ (Start / Pause / Finish / Reset)
+        // ============================================================================
+
+        async function startMeter() {
+            if (state.status === 'RUNNING') return;
+
+            const isResuming = state.status === 'PAUSED';
+            state.status = 'RUNNING';
+
+            if (!isResuming) {
+                // เริ่มรอบใหม่
+                state.totalDistanceKm = 0;
+                state.totalElapsedMs = 0;
+                state.trafficElapsedMs = 0;
+                state.currentSpeedKmh = 0;
+                state.lastValidPosition = null;
+            }
+
+            // ขอเปิด Wake Lock เพื่อไม่ให้หน้าจอมือถือดับ
+            await requestWakeLock();
+
+            // เริ่มติดตาม GPS (หรือโหมดจำลอง) และเริ่มนับเวลา
+            if (!state.isSimMode && state.watchId === null) {
+                initGpsWatcher();
+            }
+            startMainLoop();
+            saveTripState();
+            updateControlButtons();
+            updateUI();
+
+            showToast(isResuming ? 'มิเตอร์กลับมาทำงานต่อแล้ว' : 'เริ่มคิดค่าโดยสารแล้ว', 'success');
+        }
+
+        function pauseMeter() {
+            if (state.status !== 'RUNNING') return;
+            state.status = 'PAUSED';
+            state.currentSpeedKmh = 0;
+            stopMainLoop();
+            saveTripState();
+            updateControlButtons();
+            updateUI();
+            showToast('หยุดมิเตอร์ชั่วคราว (หยุดนับเวลาและระยะทาง)', 'warning');
+        }
+
+        function finishTrip() {
+            if (state.status === 'IDLE') return;
+
+            state.status = 'FINISHED';
+            state.currentSpeedKmh = 0;
+            stopMainLoop();
+            releaseWakeLock();
+            saveTripState();
+            updateControlButtons();
+            updateUI();
+            openReceiptModal();
+        }
+
+        function resetMeterForNewTrip() {
+            closeReceiptModal();
+            state.status = 'IDLE';
+            state.totalDistanceKm = 0;
+            state.totalElapsedMs = 0;
+            state.trafficElapsedMs = 0;
+            state.currentSpeedKmh = 0;
+            state.lastValidPosition = null;
+            try { localStorage.removeItem(STORAGE_KEY_TRIP); } catch (e) {}
+
+            updateControlButtons();
+            updateUI();
+            showToast('รีเซ็ตมิเตอร์พร้อมรับผู้โดยสารรอบใหม่', 'info');
+        }
+
+        // ============================================================================
+        // 4.1 บันทึก / กู้คืนสถานะเที่ยว (iOS Safari มักรีโหลดแท็บที่อยู่เบื้องหลัง)
+        // ============================================================================
+
+        function saveTripState() {
+            state.lastSavedAt = Date.now();
+            try {
+                localStorage.setItem(STORAGE_KEY_TRIP, JSON.stringify({
+                    status: state.status,
+                    totalDistanceKm: state.totalDistanceKm,
+                    totalElapsedMs: state.totalElapsedMs,
+                    trafficElapsedMs: state.trafficElapsedMs,
+                    savedAt: state.lastSavedAt
+                }));
+            } catch (e) {
+                console.warn('Unable to save trip state:', e);
+            }
+        }
+
+        function restoreTripState() {
+            let saved = null;
+            try {
+                saved = JSON.parse(localStorage.getItem(STORAGE_KEY_TRIP) || 'null');
+            } catch (e) {}
+            if (!saved || !saved.status || saved.status === 'IDLE') return;
+
+            state.totalDistanceKm = Number(saved.totalDistanceKm) || 0;
+            state.totalElapsedMs = Number(saved.totalElapsedMs) || 0;
+            state.trafficElapsedMs = Number(saved.trafficElapsedMs) || 0;
+
+            if (saved.status === 'FINISHED') {
+                state.status = 'FINISHED';
+                updateControlButtons();
+                updateUI();
+                openReceiptModal();
+                return;
+            }
+
+            // เที่ยวที่ค้างอยู่ (RUNNING / PAUSED) → กู้คืนเป็น "พัก" ให้คนขับกดวิ่งต่อเอง
+            state.status = 'PAUSED';
+            updateControlButtons();
+            updateUI();
+            const savedTime = new Date(saved.savedAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+            showToast(`กู้คืนเที่ยวที่ค้างไว้ (บันทึกล่าสุด ${savedTime} น.) — กด "วิ่งต่อ" เพื่อคิดเงินต่อ`, 'warning');
+        }
+
+        // บันทึกทันทีเมื่อหน้าเว็บกำลังถูกซ่อนหรือปิด
+        window.addEventListener('pagehide', () => {
+            if (state.status !== 'IDLE') saveTripState();
+        });
+
+        // ============================================================================
+        // 5. Wake Lock API (ป้องกันหน้าจอมือถือดับระหว่างเปิดมิเตอร์)
+        // ============================================================================
+
+        async function requestWakeLock() {
+            if ('wakeLock' in navigator) {
+                try {
+                    state.wakeLock = await navigator.wakeLock.request('screen');
+                    document.getElementById('wakeLockBadge').classList.remove('hidden');
+                    document.getElementById('wakeLockBadge').classList.add('flex');
+
+                    state.wakeLock.addEventListener('release', () => {
+                        document.getElementById('wakeLockBadge').classList.add('hidden');
+                        document.getElementById('wakeLockBadge').classList.remove('flex');
+                    });
+                } catch (err) {
+                    // เบราว์เซอร์อาจไม่อนุญาตในบางโหมด (เช่น ประหยัดพลังงาน)
+                    console.warn('WakeLock request failed:', err.message);
+                }
+            }
+        }
+
+        function releaseWakeLock() {
+            if (state.wakeLock !== null) {
+                state.wakeLock.release().catch(() => {});
+                state.wakeLock = null;
+            }
+            document.getElementById('wakeLockBadge').classList.add('hidden');
+            document.getElementById('wakeLockBadge').classList.remove('flex');
+        }
+
+        // ขอ Wake Lock ใหม่อัตโนมัติเมื่อผู้ใช้สลับกลับมาที่แท็บเบราว์เซอร์ขณะมิเตอร์กำลังวิ่ง
+        document.addEventListener('visibilitychange', async () => {
+            if (document.visibilityState === 'hidden' && state.status !== 'IDLE') {
+                saveTripState();
+            }
+            if (document.visibilityState === 'visible' && state.status === 'RUNNING') {
+                await requestWakeLock();
+            }
+        });
+
+        // ============================================================================
+        // 6. การอัปเดต UI และการโต้ตอบกับผู้ใช้
+        // ============================================================================
+
+        function formatHMS(ms) {
+            const totalSec = Math.floor(ms / 1000);
+            const h = Math.floor(totalSec / 3600);
+            const m = Math.floor((totalSec % 3600) / 60);
+            const s = totalSec % 60;
+            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        function formatMS(ms) {
+            const totalSec = Math.floor(ms / 1000);
+            const m = Math.floor(totalSec / 60);
+            const s = totalSec % 60;
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        function updateUI() {
+            const fare = calculateFareBreakdown();
+
+            // 1. ค่าโดยสารหลักและรายละเอียดย่อย
+            document.getElementById('fareDisplay').textContent = fare.total.toFixed(2);
+            document.getElementById('fareBreakdownHint').textContent = `เริ่มต้น ${state.rates.baseFare.toFixed(2)} บ. (1 กม.แรก)`;
+            document.getElementById('subBaseFare').textContent = `${fare.base.toFixed(2)} ฿`;
+            document.getElementById('subDistFare').textContent = `+${fare.distanceFare.toFixed(2)} ฿`;
+            document.getElementById('subTimeFare').textContent = `+${fare.trafficFare.toFixed(2)} ฿`;
+
+            // 2. ระยะทางและเวลา
+            document.getElementById('distanceDisplay').textContent = state.totalDistanceKm.toFixed(2);
+            document.getElementById('totalTimeDisplay').textContent = formatHMS(state.totalElapsedMs);
+            document.getElementById('trafficTimeDisplay').textContent = formatMS(state.trafficElapsedMs);
+            
+            const trafficMinDec = (state.trafficElapsedMs / 60000).toFixed(1);
+            document.getElementById('trafficMinutesDecimal').textContent = `(${trafficMinDec} น.)`;
+
+            // 3. ความเร็วและป้ายสถานะความเร็ว
+            const speedRounded = Math.round(state.currentSpeedKmh);
+            document.getElementById('speedDisplay').textContent = speedRounded;
+
+            const speedTag = document.getElementById('speedStatusTag');
+            if (state.status !== 'RUNNING') {
+                speedTag.textContent = 'จอดนิ่ง';
+                speedTag.className = 'text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400';
+            } else if (state.currentSpeedKmh < CONFIG.TRAFFIC_SPEED_THRESHOLD_KMH) {
+                speedTag.textContent = 'นับเวลารถติด';
+                speedTag.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30';
+            } else {
+                speedTag.textContent = 'วิ่งปกติ';
+                speedTag.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+            }
+
+            // 4. ป้ายสถานะมิเตอร์ด้านบนจอ
+            const pill = document.getElementById('meterStatePill');
+            const dot = document.getElementById('stateDot');
+            const label = document.getElementById('stateLabel');
+
+            if (state.status === 'IDLE') {
+                pill.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold';
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                label.textContent = 'ว่าง (VACANT)';
+            } else if (state.status === 'RUNNING') {
+                const isTraffic = state.currentSpeedKmh < CONFIG.TRAFFIC_SPEED_THRESHOLD_KMH;
+                if (isTraffic) {
+                    pill.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-semibold';
+                    dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse-dot';
+                    label.textContent = 'กำลังวิ่ง • รถติด (HIRED - WAIT)';
+                } else {
+                    pill.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs font-semibold';
+                    dot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-pulse-dot';
+                    label.textContent = 'มีผู้โดยสาร (HIRED)';
+                }
+            } else if (state.status === 'PAUSED') {
+                pill.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold';
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                label.textContent = 'หยุดชั่วคราว (PAUSED)';
+            } else if (state.status === 'FINISHED') {
+                pill.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold';
+                dot.className = 'w-2 h-2 rounded-full bg-cyan-400';
+                label.textContent = 'จบการเดินทาง (STOPPED)';
+            }
+        }
+
+        function updateControlButtons() {
+            const btnStart = document.getElementById('btnStart');
+            const btnStartText = document.getElementById('btnStartText');
+            const btnPause = document.getElementById('btnPause');
+            const btnFinish = document.getElementById('btnFinish');
+
+            if (state.status === 'IDLE') {
+                btnStart.disabled = false;
+                btnStartText.textContent = 'เริ่มมิเตอร์';
+                btnPause.disabled = true;
+                btnFinish.disabled = true;
+            } else if (state.status === 'RUNNING') {
+                btnStart.disabled = true;
+                btnStartText.textContent = 'กำลังทำงาน';
+                btnPause.disabled = false;
+                btnFinish.disabled = false;
+            } else if (state.status === 'PAUSED') {
+                btnStart.disabled = false;
+                btnStartText.textContent = 'วิ่งต่อ';
+                btnPause.disabled = true;
+                btnFinish.disabled = false;
+            } else if (state.status === 'FINISHED') {
+                btnStart.disabled = true;
+                btnStartText.textContent = 'จบงานแล้ว';
+                btnPause.disabled = true;
+                btnFinish.disabled = true;
+            }
+        }
+
+        function updateGpsBadge(level, text) {
+            const dot = document.getElementById('gpsDot');
+            const statusText = document.getElementById('gpsStatusText');
+            statusText.textContent = text;
+
+            const colorMap = {
+                GOOD: 'bg-emerald-400 shadow-[0_0_8px_#34d399]',
+                FAIR: 'bg-amber-400',
+                POOR: 'bg-rose-500',
+                ERROR: 'bg-rose-500',
+                SEARCHING: 'bg-sky-400 animate-pulse-dot',
+                SIM: 'bg-cyan-400 animate-pulse-dot'
+            };
+            dot.className = `w-2 h-2 rounded-full ${colorMap[level] || 'bg-slate-500'}`;
+        }
+
+        // ============================================================================
+        // 7. โหมดจำลองการวิ่ง (Simulation Mode Handlers)
+        // ============================================================================
+
+        document.getElementById('simModeToggle').addEventListener('change', (e) => {
+            state.isSimMode = e.target.checked;
+            const simPanel = document.getElementById('simControlPanel');
+
+            if (state.isSimMode) {
+                simPanel.classList.remove('hidden');
+                stopGpsWatcher();
+                updateGpsBadge('SIM', 'โหมดจำลองทำงาน');
+                setSimScenario(state.simScenario);
+                showToast('เปิดโหมดจำลองแล้ว กด "เริ่มมิเตอร์" และเลือกความเร็วได้เลย', 'info');
+            } else {
+                simPanel.classList.add('hidden');
+                state.currentSpeedKmh = 0;
+                initGpsWatcher();
+                showToast('สลับกลับไปใช้สัญญาณ GPS จริงแล้ว', 'info');
+            }
+            updateUI();
+        });
+
+        function setSimScenario(scenario) {
+            state.simScenario = scenario;
+            // ไฮไลต์ปุ่มที่เลือก
+            document.querySelectorAll('.sim-preset-btn').forEach(btn => {
+                btn.classList.remove('ring-2', 'ring-white');
+            });
+            const activeMap = {
+                jam: 'btnSimJam',
+                city: 'btnSimCity',
+                highway: 'btnSimHighway'
+            };
+            const activeBtn = document.getElementById(activeMap[scenario]);
+            if (activeBtn) activeBtn.classList.add('ring-2', 'ring-white');
+        }
+
+        // ============================================================================
+        // 8. การตั้งค่าอัตราค่าโดยสาร (Settings Panel)
+        // ============================================================================
+
+        function toggleSettings() {
+            const panel = document.getElementById('settingsPanel');
+            const chevron = document.getElementById('settingsChevron');
+            panel.classList.toggle('hidden');
+            chevron.classList.toggle('rotate-180');
+        }
+
+        function applyRates() {
+            const base = parseFloat(document.getElementById('inputBaseFare').value);
+            const perKm = parseFloat(document.getElementById('inputPerKm').value);
+            const perMin = parseFloat(document.getElementById('inputPerMin').value);
+
+            if (isNaN(base) || base < 0 || isNaN(perKm) || perKm < 0 || isNaN(perMin) || perMin < 0) {
+                showToast('กรุณากรอกตัวเลขอัตราค่าโดยสารให้ถูกต้อง (0 หรือมากกว่า)', 'error');
+                return;
+            }
+
+            state.rates.baseFare = base;
+            state.rates.perKm = perKm;
+            state.rates.perMinTraffic = perMin;
+            state.rates.useTiers = document.getElementById('inputUseTiers').checked;
+
+            try {
+                localStorage.setItem(STORAGE_KEY_RATES, JSON.stringify(state.rates));
+            } catch (e) {}
+
+            updateRateSummaryBadge();
+            updateUI();
+            showToast('บันทึกอัตราค่าโดยสารใหม่เรียบร้อยแล้ว', 'success');
+        }
+
+        function resetDefaultRates() {
+            document.getElementById('inputBaseFare').value = 35;
+            document.getElementById('inputPerKm').value = 6.50;
+            document.getElementById('inputPerMin').value = 3.00;
+            document.getElementById('inputUseTiers').checked = true;
+            syncTierInputState();
+            applyRates();
+        }
+
+        function syncTierInputState() {
+            const useTiers = document.getElementById('inputUseTiers').checked;
+            const perKmInput = document.getElementById('inputPerKm');
+            perKmInput.disabled = useTiers;
+            perKmInput.classList.toggle('opacity-40', useTiers);
+        }
+
+        function updateRateSummaryBadge() {
+            const r = state.rates;
+            const kmText = r.useTiers ? 'ขั้นบันได' : `${r.perKm}฿/กม.`;
+            document.getElementById('rateSummaryBadge').textContent = `${r.baseFare}฿ | ${kmText} | ${r.perMinTraffic}฿/น.`;
+        }
+
+        function loadRates() {
+            try {
+                const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_RATES) || 'null');
+                if (saved) {
+                    const pick = (v, d) => (typeof v === 'number' && v >= 0 ? v : d);
+                    state.rates.baseFare = pick(saved.baseFare, state.rates.baseFare);
+                    state.rates.perKm = pick(saved.perKm, state.rates.perKm);
+                    state.rates.perMinTraffic = pick(saved.perMinTraffic, state.rates.perMinTraffic);
+                    if (typeof saved.useTiers === 'boolean') state.rates.useTiers = saved.useTiers;
+                }
+            } catch (e) {}
+
+            document.getElementById('inputBaseFare').value = state.rates.baseFare;
+            document.getElementById('inputPerKm').value = state.rates.perKm;
+            document.getElementById('inputPerMin').value = state.rates.perMinTraffic;
+            document.getElementById('inputUseTiers').checked = state.rates.useTiers;
+            syncTierInputState();
+            updateRateSummaryBadge();
+        }
+
+        // ============================================================================
+        // 9. ใบเสร็จสรุปยอดและการคัดลอก (Receipt Modal & Clipboard)
+        // ============================================================================
+
+        function openReceiptModal() {
+            const fare = calculateFareBreakdown();
+            const now = new Date();
+            const dateStr = now.toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric' });
+            const timeStr = now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+
+            document.getElementById('receiptTimestamp').textContent = `วันที่ ${dateStr} เวลา ${timeStr} น.`;
+            document.getElementById('receiptTotalFare').textContent = fare.total.toFixed(2);
+            document.getElementById('receiptDistance').textContent = `${state.totalDistanceKm.toFixed(2)} กม.`;
+            document.getElementById('receiptTotalTime').textContent = formatHMS(state.totalElapsedMs);
+            
+            const trafficMin = (state.trafficElapsedMs / 60000).toFixed(1);
+            document.getElementById('receiptTrafficTime').textContent = `${formatMS(state.trafficElapsedMs)} (${trafficMin} นาที)`;
+
+            document.getElementById('receiptBaseBreak').textContent = `${fare.base.toFixed(2)} ฿`;
+            document.getElementById('receiptDistBreak').textContent = `+${fare.distanceFare.toFixed(2)} ฿`;
+            document.getElementById('receiptTimeBreak').textContent = `+${fare.trafficFare.toFixed(2)} ฿`;
+
+            // อัปเดตข้อมูลบัญชีและสร้าง QR Code รับเงินตามยอดค่าโดยสารจริง
+            updatePaymentAccountLabels();
+            renderReceiptQrCodes(fare.total);
+
+            const modal = document.getElementById('receiptModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeReceiptModal() {
+            const modal = document.getElementById('receiptModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function copyReceiptSummary() {
+            const fare = calculateFareBreakdown();
+            const trafficMin = (state.trafficElapsedMs / 60000).toFixed(1);
+            const summaryText = [
+                `🚕 สรุปค่าโดยสาร TAXI METER`,
+                `ยอดชำระรวม: ${fare.total.toFixed(2)} บาท`,
+                `ระยะทาง: ${state.totalDistanceKm.toFixed(2)} กม.`,
+                `เวลาเดินทางรวม: ${formatHMS(state.totalElapsedMs)}`,
+                `เวลารถติด: ${formatMS(state.trafficElapsedMs)} (${trafficMin} นาที)`
+            ].join('\n');
+
+            // ใช้ Clipboard API ก่อน (iOS Safari รองรับบน HTTPS) แล้วค่อยใช้วิธีเดิมเป็นทางสำรอง
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(summaryText)
+                    .then(() => showToast('คัดลอกสรุปยอดค่าโดยสารลงคลิปบอร์ดแล้ว', 'success'))
+                    .catch(() => legacyCopy(summaryText));
+            } else {
+                legacyCopy(summaryText);
+            }
+        }
+
+        function legacyCopy(text) {
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.setAttribute('readonly', '');
+            textArea.style.position = 'fixed';
+            textArea.style.top = '0';
+            textArea.style.opacity = '0';
+            textArea.style.fontSize = '16px'; // กัน iOS ซูมหน้าจอ
+            document.body.appendChild(textArea);
+            textArea.select();
+            textArea.setSelectionRange(0, text.length); // จำเป็นสำหรับ iOS
+            let ok = false;
+            try {
+                ok = document.execCommand('copy');
+            } catch (err) {}
+            document.body.removeChild(textArea);
+            showToast(ok ? 'คัดลอกสรุปยอดค่าโดยสารลงคลิปบอร์ดแล้ว' : 'ไม่สามารถคัดลอกข้อความได้', ok ? 'success' : 'error');
+        }
+
+        // ============================================================================
+        // 10. ระบบสร้าง THAI QR PAYMENT / PROMPTPAY (EMVCo CRC-16) & จัดการรูป QR
+        // ============================================================================
+
+        const STORAGE_KEY_PAYMENT = 'taxi_meter_promptpay_v1';
+
+        /**
+         * โหลดข้อมูลบัญชีและรูป QR ที่ผู้ใช้บันทึกไว้ใน localStorage
+         */
+        function loadPaymentSettings() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY_PAYMENT);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    state.payment = { ...state.payment, ...parsed };
+                }
+            } catch (e) {
+                console.warn('Unable to load payment settings:', e);
+            }
+
+            // ซิงค์ค่าลงช่อง input ในหน้าตั้งค่า
+            const idInput = document.getElementById('inputPromptPayId');
+            const nameInput = document.getElementById('inputAccountName');
+            const noInput = document.getElementById('inputAccountNo');
+            const uploadLabel = document.getElementById('qrUploadLabel');
+
+            if (idInput) idInput.value = state.payment.promptPayId;
+            if (nameInput) nameInput.value = state.payment.accountName;
+            if (noInput) noInput.value = state.payment.accountNo;
+            if (uploadLabel && state.payment.customQrDataUrl) {
+                uploadLabel.textContent = 'อัปโหลดรูป QR แล้ว ✓';
+            }
+
+            updatePaymentAccountLabels();
+        }
+
+        function savePromptPaySettings() {
+            const idVal = document.getElementById('inputPromptPayId').value.trim();
+            const nameVal = document.getElementById('inputAccountName').value.trim();
+            const noVal = document.getElementById('inputAccountNo').value.trim();
+
+            if (!idVal) {
+                showToast('กรุณากรอกรหัสพร้อมเพย์หรือเลขที่อ้างอิง', 'error');
+                return;
+            }
+
+            state.payment.promptPayId = idVal;
+            state.payment.accountName = nameVal;
+            state.payment.accountNo = noVal;
+
+            try {
+                localStorage.setItem(STORAGE_KEY_PAYMENT, JSON.stringify(state.payment));
+            } catch (e) {
+                showToast('พื้นที่จัดเก็บบราวเซอร์เต็ม ไม่สามารถบันทึกรูปขนาดใหญ่ได้', 'warning');
+            }
+
+            updatePaymentAccountLabels();
+            showToast('บันทึกข้อมูลบัญชี QR รับเงินเรียบร้อยแล้ว', 'success');
+        }
+
+        function resetPromptPaySettings() {
+            state.payment = {
+                promptPayId: '',
+                accountName: '',
+                accountNo: '',
+                customQrDataUrl: null,
+                qrDisplayMode: 'dynamic'
+            };
+            localStorage.removeItem(STORAGE_KEY_PAYMENT);
+            document.getElementById('qrUploadLabel').textContent = 'เลือกรูปภาพ QR';
+            loadPaymentSettings();
+            showToast('ล้างข้อมูลบัญชีรับเงินแล้ว', 'info');
+        }
+
+        /**
+         * จัดการอัปโหลดภาพ QR Code และย่อขนาดก่อนบันทึกลง localStorage
+         */
+        function handleQrImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const img = new Image();
+                img.onload = function () {
+                    // ย่อขนาดภาพให้เหมาะสมกับ localStorage (กว้างสูงสุด 480px)
+                    const canvas = document.createElement('canvas');
+                    const maxDim = 480;
+                    let w = img.width;
+                    let h = img.height;
+                    if (w > maxDim || h > maxDim) {
+                        if (w > h) {
+                            h = Math.round((h * maxDim) / w);
+                            w = maxDim;
+                        } else {
+                            w = Math.round((w * maxDim) / h);
+                            h = maxDim;
+                        }
+                    }
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+
+                    state.payment.customQrDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+                    document.getElementById('qrUploadLabel').textContent = 'อัปโหลดรูป QR แล้ว ✓';
+                    try {
+                        localStorage.setItem(STORAGE_KEY_PAYMENT, JSON.stringify(state.payment));
+                        showToast('บันทึกรูป QR เรียบร้อยแล้ว', 'success');
+                    } catch (err) {
+                        showToast('พื้นที่จัดเก็บบราวเซอร์เต็ม ไม่สามารถบันทึกรูปได้', 'warning');
+                    }
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function updatePaymentAccountLabels() {
+            const accountName = state.payment.accountName || '-';
+            const accountNo = state.payment.accountNo || '-';
+            const promptPayId = state.payment.promptPayId || 'ยังไม่ได้ตั้งค่า (ไปที่ ตั้งค่า → QR รับเงิน)';
+            document.getElementById('receiptAccName').textContent = `ชื่อ: ${accountName}`;
+            document.getElementById('receiptAccNo').textContent = `บัญชี: ${accountNo}`;
+            document.getElementById('receiptRefId').textContent = `เลขที่อ้างอิง: ${promptPayId}`;
+
+            document.getElementById('quickQrAccName').textContent = `ชื่อ: ${accountName}`;
+            document.getElementById('quickQrAccNo').textContent = `บัญชี: ${accountNo}`;
+            document.getElementById('quickQrRefId').textContent = `เลขที่อ้างอิง: ${promptPayId}`;
+        }
+
+        /**
+         * สร้าง Payload มาตรฐาน Thai QR Payment / PromptPay (EMVCo + CRC16-CCITT)
+         */
+        function buildPromptPayPayload(targetId, amount) {
+            const cleanId = String(targetId || '').replace(/[^0-9]/g, '');
+            if (!cleanId) return null;
+
+            // จัดรูปแบบ Tag 29 (Merchant Account Information - PromptPay)
+            let subTag = '';
+            if (cleanId.length === 10 && cleanId.startsWith('0')) {
+                // เบอร์โทรศัพท์มือถือ (0066 + 9 หลัก)
+                const phoneFormatted = '0066' + cleanId.substring(1);
+                subTag = formatEmvTag('01', phoneFormatted);
+            } else if (cleanId.length === 13) {
+                // เลขบัตรประชาชน / เลขผู้เสียภาษี 13 หลัก
+                subTag = formatEmvTag('02', cleanId);
+            } else {
+                // e-Wallet ID / เลขที่อ้างอิง 15 หลัก
+                subTag = formatEmvTag('03', cleanId.padStart(15, '0'));
+            }
+
+            const merchantInfo = formatEmvTag('00', 'A000000677010111') + subTag;
+            const isDynamic = typeof amount === 'number' && amount > 0;
+
+            let payload = '';
+            payload += formatEmvTag('00', '01'); // Payload Format Indicator
+            payload += formatEmvTag('01', isDynamic ? '12' : '11'); // 12 = Dynamic (ระบุยอด), 11 = Static
+            payload += formatEmvTag('29', merchantInfo);
+            payload += formatEmvTag('53', '764'); // สกุลเงิน THB (764)
+            if (isDynamic) {
+                payload += formatEmvTag('54', amount.toFixed(2)); // ยอดเงิน
+            }
+            payload += formatEmvTag('58', 'TH'); // ประเทศ TH
+            payload += '6304'; // Tag CRC16
+
+            const crc = computeCrc16Ccitt(payload);
+            return payload + crc;
+        }
+
+        function formatEmvTag(tag, value) {
+            const len = String(value.length).padStart(2, '0');
+            return `${tag}${len}${value}`;
+        }
+
+        function computeCrc16Ccitt(str) {
+            let crc = 0xFFFF;
+            for (let i = 0; i < str.length; i++) {
+                crc ^= str.charCodeAt(i) << 8;
+                for (let j = 0; j < 8; j++) {
+                    if ((crc & 0x8000) !== 0) {
+                        crc = (crc << 1) ^ 0x1021;
+                    } else {
+                        crc <<= 1;
+                    }
+                    crc &= 0xFFFF;
+                }
+            }
+            return crc.toString(16).toUpperCase().padStart(4, '0');
+        }
+
+        /**
+         * วาด QR Code ลงในกล่องที่กำหนดด้วย QRCode.js
+         */
+        function drawQrToElement(containerId, payloadText, size = 156) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            container.innerHTML = '';
+
+            // ยังไม่ได้กรอกรหัสพร้อมเพย์ → ไม่สร้าง QR (ป้องกัน QR ที่โอนเงินไม่ได้)
+            if (!payloadText) {
+                container.innerHTML = '<p class="text-xs text-slate-500 text-center px-3">ยังไม่ได้ตั้งค่ารหัสพร้อมเพย์<br>ไปที่ "ตั้งค่าอัตราค่าโดยสาร" → QR รับเงิน</p>';
+                return;
+            }
+
+            if (typeof QRCode !== 'undefined') {
+                new QRCode(container, {
+                    text: payloadText,
+                    width: size,
+                    height: size,
+                    colorDark: '#0f172a',
+                    colorLight: '#ffffff',
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+            } else {
+                container.textContent = 'ไม่สามารถโหลดตัวสร้าง QR ได้';
+            }
+        }
+
+        /**
+         * สร้าง QR ทั้งแบบระบุยอด (Dynamic) และแบบไม่ระบุยอด/รูปอัปโหลด (Static) ในหน้าสรุปบิล
+         */
+        function renderReceiptQrCodes(amount) {
+            const dynamicPayload = buildPromptPayPayload(state.payment.promptPayId, amount);
+            const staticPayload = buildPromptPayPayload(state.payment.promptPayId, null);
+
+            drawQrToElement('receiptQrContainer', dynamicPayload, 152);
+            document.getElementById('receiptQrAmountTag').textContent = `ยอดเงินอัตโนมัติ ${amount.toFixed(2)} บาท`;
+
+            const uploadedImg = document.getElementById('receiptUploadedQrImg');
+            const staticGenBox = document.getElementById('receiptStaticGeneratedContainer');
+
+            if (state.payment.customQrDataUrl) {
+                uploadedImg.src = state.payment.customQrDataUrl;
+                uploadedImg.classList.remove('hidden');
+                staticGenBox.classList.add('hidden');
+            } else {
+                uploadedImg.classList.add('hidden');
+                staticGenBox.classList.remove('hidden');
+                drawQrToElement('receiptStaticGeneratedContainer', staticPayload, 152);
+            }
+
+            setQrDisplayMode(state.payment.qrDisplayMode || 'dynamic');
+        }
+
+        function setQrDisplayMode(mode) {
+            state.payment.qrDisplayMode = mode;
+            const dynWrap = document.getElementById('receiptDynamicQrWrapper');
+            const statWrap = document.getElementById('receiptStaticQrWrapper');
+            const btnDyn = document.getElementById('btnModeDynamic');
+            const btnStat = document.getElementById('btnModeStatic');
+
+            if (mode === 'dynamic') {
+                dynWrap.classList.remove('hidden');
+                dynWrap.classList.add('flex');
+                statWrap.classList.add('hidden');
+                statWrap.classList.remove('flex');
+
+                btnDyn.className = 'px-2 py-0.5 rounded-md bg-emerald-500 text-slate-950 font-bold transition';
+                btnStat.className = 'px-2 py-0.5 rounded-md text-slate-200 hover:text-white transition';
+            } else {
+                statWrap.classList.remove('hidden');
+                statWrap.classList.add('flex');
+                dynWrap.classList.add('hidden');
+                dynWrap.classList.remove('flex');
+
+                btnStat.className = 'px-2 py-0.5 rounded-md bg-sky-400 text-slate-950 font-bold transition';
+                btnDyn.className = 'px-2 py-0.5 rounded-md text-slate-200 hover:text-white transition';
+            }
+        }
+
+        // ============================================================================
+        // 11. หน้าต่างแสดง QR รับเงินด่วน (Quick QR Modal)
+        // ============================================================================
+
+        function openQrModal() {
+            updatePaymentAccountLabels();
+            renderQuickQr();
+            const modal = document.getElementById('quickQrModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeQrModal() {
+            const modal = document.getElementById('quickQrModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function renderQuickQr() {
+            const fare = calculateFareBreakdown();
+            document.getElementById('quickQrFareLabel').textContent = `${fare.total.toFixed(2)} บาท`;
+
+            const includeAmount = document.getElementById('quickQrIncludeAmount').checked;
+            const genBox = document.getElementById('quickQrGeneratedBox');
+            const upImg = document.getElementById('quickQrUploadedImg');
+
+            if (!includeAmount && state.payment.customQrDataUrl) {
+                upImg.src = state.payment.customQrDataUrl;
+                upImg.classList.remove('hidden');
+                genBox.classList.add('hidden');
+            } else {
+                upImg.classList.add('hidden');
+                genBox.classList.remove('hidden');
+                const payload = buildPromptPayPayload(
+                    state.payment.promptPayId,
+                    includeAmount ? fare.total : null
+                );
+                drawQrToElement('quickQrGeneratedBox', payload, 176);
+            }
+        }
+
+        // ============================================================================
+        // 12. ระบบ Toast Notification (แทนการใช้ alert)
+        // ============================================================================
+
+        let toastTimeout = null;
+        function showToast(message, type = 'info') {
+            const banner = document.getElementById('toastBanner');
+            const msgEl = document.getElementById('toastMessage');
+
+            const styles = {
+                info: 'bg-slate-800/95 border-slate-600 text-slate-200',
+                success: 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200',
+                warning: 'bg-amber-950/90 border-amber-500/50 text-amber-200',
+                error: 'bg-rose-950/90 border-rose-500/50 text-rose-200'
+            };
+
+            banner.className = `rounded-xl px-3.5 py-2.5 text-xs font-medium flex items-center justify-between border transition-all ${styles[type] || styles.info}`;
+            msgEl.textContent = message;
+            banner.classList.remove('hidden');
+
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                hideToast();
+            }, 3800);
+        }
+
+        function hideToast() {
+            document.getElementById('toastBanner').classList.add('hidden');
+        }
+
+        // เริ่มต้นทำงานเมื่อโหลดหน้าเว็บเสร็จ
+        window.addEventListener('DOMContentLoaded', () => {
+            loadRates();
+            loadPaymentSettings();
+            initGpsWatcher();
+            updateUI();
+            restoreTripState();
+        });
+
+        // ลงทะเบียน Service Worker เพื่อให้เปิดใช้งานได้แม้เน็ตไม่ดี (ต้องเปิดผ่าน HTTPS เช่น GitHub Pages)
+        if ('serviceWorker' in navigator && location.protocol === 'https:') {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch((err) => {
+                    console.warn('Service worker registration failed:', err);
+                });
+            });
+        }
+    </script>
+</body>
+</html>
